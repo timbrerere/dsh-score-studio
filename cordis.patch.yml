@@ -1,0 +1,6 @@
+# Universal Score Studio · Host plugin row.
+# The plugin defaults `dataDir` to `~/.dsh/dsh-score-studio`. Set
+# `config.dataDir` here (or in the profile patch) to keep works elsewhere.
+- insert:
+    - id: score-studio
+      name: dsh-score-studio

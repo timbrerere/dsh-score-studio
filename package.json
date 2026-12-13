@@ -1,0 +1,58 @@
+{
+  "name": "dsh-score-studio",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Universal Score Studio · an OMR workbench for DeepSeek Harness: import score PDFs/images, recognise them, proofread notes, export MusicXML/MIDI, and rehearse part by part.",
+  "keywords": [
+    "dsh-bundle",
+    "dsh-plugin",
+    "music",
+    "score",
+    "sheet-music",
+    "omr",
+    "musicxml",
+    "midi",
+    "choir"
+  ],
+  "license": "MIT",
+  "engines": {
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "engine",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/timbrerere/dsh-score-studio.git"
+  },
+  "homepage": "https://github.com/timbrerere/dsh-score-studio#readme",
+  "bugs": {
+    "url": "https://github.com/timbrerere/dsh-score-studio/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

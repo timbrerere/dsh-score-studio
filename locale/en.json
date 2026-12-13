@@ -1,0 +1,8 @@
+{
+  "name": "Universal Score Studio",
+  "description": "Recognise PDF/image scores, proof-read parts and notes, export MusicXML/MIDI, and practise by voice or instrument.",
+  "entry": {
+    "label": "Score Studio",
+    "tooltip": "Universal Score Studio · OMR, proofing and multi-part playback"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "通用乐谱工作室",
+  "description": "识别 PDF/图片乐谱，校对声部与音符，生成 MusicXML/MIDI，分声部播放与练习。",
+  "entry": {
+    "label": "乐谱工作室",
+    "tooltip": "Universal Score Studio · 识谱、校对、分声部播放"
+  }
+}
