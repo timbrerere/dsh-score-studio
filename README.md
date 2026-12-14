@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 中文
 
-> **状态：0.2.0，仍在开发中。**
+> **状态：0.3.0，仍在开发中。**
 
 面向所有音乐学习者、演奏者、教师和合唱团成员的 DeepSeek Harness 插件：上传五线谱 PDF/图片，自动识谱，校对，生成 MusicXML/MIDI，并按声部/乐器分轨播放与练习。
 
@@ -121,6 +121,18 @@ AI 跟唱需要在本机配置音色档案（发布版不内置任何样本）�
 
 输出统一模型（`engine/score_model.py`）：作品 → 系统 → 谱表 → 声部 → 小节 → 音符/休止/和弦，时间以四分音符为单位，附歌词、力度、置信度、来源页/坐标与告警。导出器在 `engine/exporters.py`（MusicXML 4.0、SMF format 1）。
 
+### 打印成 PDF 的谱（0.3.0）
+
+打印导出的 PDF 没有音乐字体文本，0.3.0 针对这类谱修了几处：
+
+- 合并成一条路径的符头/休止先拆回子路径再判断；
+- 低音谱号按宽度与高度区分（之前被当成高音谱号，整条男声高 12 个音级）；
+- 调号从路径形状读，不再整片漏掉；
+- 整小节休止条不再被当成符头；
+- 小节末尾漏认的休止写成休止，不再延长前一个音。
+
+`python engine/self_test.py` 会在 `score-studio-data/works/*/source.pdf` 上跑这五类回归检查。
+
 ## 4. Agent 工具
 
 | 工具 | 作用 |
@@ -174,6 +186,7 @@ docs/              插件详情页与预览图
 python engine/cli.py recognize --input <score.pdf> --outdir <out>
 python engine/cli.py export --score <out/score.json> --format midi --out <out/score.mid>
 python engine/cli.py render --score <out/score.json> --part Bass --voice 1 --out B1.mp3 --ffmpeg <ffmpeg.exe>
+python engine/self_test.py
 ```
 
 ## License

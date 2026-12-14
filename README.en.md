@@ -10,7 +10,7 @@ MusicXML/MIDI, and rehearse part by part.
 > left/right hand, and orchestral parts are views that appear after
 > recognition; nothing is hard-coded to a specific ensemble.
 
-**Status: 0.2.0, under active development.** The OMR engine is honest about its
+**Status: 0.3.0, under active development.** The OMR engine is honest about its
 limits — see [Known limits](#7-known-limits).
 
 ## 1. Install
@@ -130,6 +130,19 @@ Output is one model (`engine/score_model.py`): work → system → staff → par
 measure → note/rest/chord, with lyrics, dynamics, confidence, source page and
 coordinates, and warnings. Exporters live in `engine/exporters.py` (MusicXML
 4.0 and SMF format 1).
+
+### Print-to-PDF scores (0.3.0)
+
+PDF exports from notation software carry no music-font text. 0.3.0 fixes the
+cases that broke on them: glyphs merged into one path are split back into
+sub-paths, bass clefs are told apart from treble clefs by width and height
+(they used to become treble clefs, raising a whole male part by 12 steps),
+key signatures are read from path shapes, whole-measure rest bars are no
+longer mistaken for note heads, and a rest missed at the end of a bar is
+written as a rest instead of stretching the previous note.
+
+`python engine/self_test.py` runs these five regressions over every local
+`score-studio-data/works/*/source.pdf`.
 
 ## 4. Agent tools
 

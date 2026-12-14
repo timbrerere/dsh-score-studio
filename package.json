@@ -1,6 +1,6 @@
 {
   "name": "dsh-score-studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Universal Score Studio · an OMR workbench for DeepSeek Harness: import score PDFs/images, recognise them, proofread notes, export MusicXML/MIDI, and rehearse part by part.",
   "keywords": [

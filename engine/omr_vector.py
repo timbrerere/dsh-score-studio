@@ -1,4 +1,4 @@
-﻿"""Vector-first Optical Music Recognition.
+"""Vector-first Optical Music Recognition.
 
 Engravers keep the geometry of a score: staff lines, stems and noteheads are
 lines / curves, and most notation software draws noteheads either as music-font
@@ -117,6 +117,24 @@ TEMPO_TEXT = re.compile(r"([♩♪♫𝅗𝅥]|\bq\b)?\s*[=≈]\s*(\d{2,3})")
 # Primitive extraction
 # --------------------------------------------------------------------------
 
+
+def flush_subpath(paths, points, fill, is_white):
+    """Add one sub-path of a compound drawing as its own path entry."""
+    xs = [p.x for p in points]
+    ys = [p.y for p in points]
+    if len(xs) < 3:
+        return
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    w, h = x1 - x0, y1 - y0
+    if w < 0.8 or h < 0.8 or w > 40 or h > 30:
+        return
+    paths.append({
+        "bbox": (x0, y0, x1, y1), "w": w, "h": h, "items": len(points),
+        "fill": fill, "color": None, "width": 0, "curves": 0,
+        "pts": [(round(p.x, 2), round(p.y, 2)) for p in points[:200]],
+    })
+
+
 class PagePrimitives:
     def __init__(self, page, page_no):
         self.page = page
@@ -186,6 +204,23 @@ class PagePrimitives:
                 }
                 if fill is not None and not is_white:
                     self.paths.append(entry)
+                # print-to-PDF exporters often merge a whole system into one
+                # path: split it back into sub-paths, otherwise every notehead
+                # except a handful is invisible to the notehead detector
+                if len(items) > 12 and (bbox[2] - bbox[0]) > 60:
+                    sub = []
+                    for item in items:
+                        if item[0] in ("m", "re") and sub:
+                            flush_subpath(self.paths, sub, fill, is_white)
+                            sub = []
+                        for point in item[1:]:
+                            if hasattr(point, "x"):
+                                sub.append(point)
+                            elif isinstance(point, pymupdf.Rect):
+                                sub += [pymupdf.Point(point.x0, point.y0),
+                                        pymupdf.Point(point.x1, point.y1)]
+                    if sub:
+                        flush_subpath(self.paths, sub, fill, is_white)
                 if entry["curves"] and entry["fill"] is not None and entry["w"] > 6 and entry["h"] < 8:
                     self.curves.append(entry)
                 if entry["h"] > 24 and entry["w"] > 8 and entry["w"] < 16 and fill is not None:
@@ -586,7 +621,10 @@ def _staff_clef(prims, staff):
     best = None
     for path in prims.paths:
         w, h = path["w"], path["h"]
-        if not (0.7 * space <= w <= 2.8 * space and 1.8 * space <= h <= 7.5 * space):
+        # a bass clef is drawn with its two dots, which makes it nearly four
+        # staff spaces wide: the old 2.8-space cap threw it away and left the
+        # staff with no clef at all (which then defaulted to treble)
+        if not (0.7 * space <= w <= 4.2 * space and 1.8 * space <= h <= 7.5 * space):
             continue
         cx = (path["bbox"][0] + path["bbox"][2]) / 2
         cy = (path["bbox"][1] + path["bbox"][3]) / 2
@@ -598,13 +636,24 @@ def _staff_clef(prims, staff):
             best = path
     if best is not None:
         ratio = best["h"] / space
-        if ratio >= 4.4:
+        # a treble clef stands about seven staff spaces high, a bass clef only
+        # about four: the old cut-off left 3.4-4.4 to default to treble, which
+        # is exactly where every bass clef in a print-to-PDF score lands
+        if ratio >= 5.0:
             return "treble"
-        if ratio <= 3.4:
-            cx = (best["bbox"][0] + best["bbox"][2]) / 2
-            if cx <= staff["x0"] + space * 1.6:
+        cx = (best["bbox"][0] + best["bbox"][2]) / 2
+        if ratio <= 4.3:
+            # a bass clef is wide (curl plus dots); a C-clef of the same height
+            # is a narrow stroke
+            if best["w"] >= space * 2.2:
+                return "bass"
+            if cx <= staff["x0"] + space * 2.2:
                 return "bass"
             return "alto"
+        # ambiguous height: fall back to the drawn top/bottom extent
+        top = staff["y0"] - best["bbox"][1]
+        bottom = best["bbox"][3] - staff["y1"]
+        return "treble" if top > bottom else "bass"
     return "treble"
 
 
@@ -630,6 +679,31 @@ def _key_signature(prims, staff, clef, x_limit):
         return -min(flats, 7)
     if sharps and not flats:
         return min(sharps, 7)
+    if not xs:
+        # print-to-PDF scores store the signature as filled paths, not as
+        # music-font glyphs: count the narrow symbols between the clef and the
+        # first note and tell sharps (wide, two strokes) from flats (narrow)
+        space = staff["space"]
+        found = []
+        for path in prims.paths:
+            if not (space * 1.8 <= path["h"] <= space * 3.4):
+                continue
+            if path["w"] > space * 1.8:
+                continue
+            cx = (path["bbox"][0] + path["bbox"][2]) / 2
+            cy = (path["bbox"][1] + path["bbox"][3]) / 2
+            if not (staff["x0"] + space * 1.4 <= cx <= x_limit):
+                continue
+            if not (staff["y0"] - space * 3.6 <= cy <= staff["y1"] + space * 3.6):
+                continue
+            found.append((cx, path["w"] / max(space, 0.01)))
+        if found:
+            widths = [w for _, w in found]
+            sharp_like = sum(1 for w in widths if w >= 0.93)
+            flat_like = sum(1 for w in widths if w < 0.93)
+            if sharp_like >= flat_like:
+                return min(sharp_like, 7)
+            return -min(flat_like, 7)
     return 0
 
 
@@ -734,10 +808,30 @@ def _noteheads_from_paths(prims, staff):
     space = staff["space"]
     for path in prims.paths:
         w, h = path["w"], path["h"]
-        if not (0.65 * space <= w <= 1.65 * space and 0.45 * space <= h <= 1.05 * space):
+        if not (0.65 * space <= w <= 1.75 * space):
+            continue
+        if 0.40 * space <= h <= 1.10 * space:
+            # a rest is a flat bar (about 1.3 spaces wide, half a space tall);
+            # a notehead is rounder, so never mistake one for the other
+            if h < space * 0.66 and w > space * 0.95:
+                continue
+            cy = (path["bbox"][1] + path["bbox"][3]) / 2
+        elif 1.6 * space < h <= 3.9 * space and path.get("pts"):
+            # head and stem exported as one shape: the head is the end with the
+            # most outline points, so take the densest one-space window
+            ys = sorted(pt[1] for pt in path["pts"])
+            window, start = [], 0
+            for i in range(len(ys)):
+                while ys[i] - ys[start] > space * 1.25:
+                    start += 1
+                if i - start + 1 > len(window):
+                    window = ys[start:i + 1]
+            if not window:
+                continue
+            cy = (window[0] + window[-1]) / 2
+        else:
             continue
         cx = (path["bbox"][0] + path["bbox"][2]) / 2
-        cy = (path["bbox"][1] + path["bbox"][3]) / 2
         if not (staff["x0"] - 4 <= cx <= staff["x1"] + 4):
             continue
         if not (staff["y0"] - space * 6 <= cy <= staff["y1"] + space * 6):
@@ -842,8 +936,18 @@ def _assign_durations(events, measure_duration, space):
         cursor += event["duration"]
     remainder = measure_duration - cursor
     if remainder > 0.02:
-        # an undetected rest at the end: lengthen the last event of this voice
-        events[-1]["duration"] += remainder
+        # an undetected rest at the end of the bar: keep it as a rest instead of
+        # stretching the last note over it (that turned quarters into tied longs)
+        last = events[-1]
+        events.append({
+            "x": (last.get("x") or 0) + 0.1,
+            "y": last.get("y") or 0,
+            "kind": "rest",
+            "rest": "quarter" if remainder >= 0.75 else "eighth",
+            "duration": round(remainder, 4),
+            "onset": round(cursor, 4),
+            "stem": None, "beams": 0, "flags": 0, "dot": False,
+        })
     elif remainder < -0.02:
         events[-1]["duration"] = max(0.0625, events[-1]["duration"] + remainder)
 
@@ -956,6 +1060,33 @@ def _beam_count(head, stems, beams):
                 break
     return min(count, 3)
 
+
+
+def _accidentals_from_paths(prims, staff):
+    """Sharp/flat/natural signs drawn as filled paths (print-to-PDF scores)."""
+    out = []
+    space = staff["space"]
+    for path in prims.paths:
+        w, h = path["w"] / space, path["h"] / space
+        if not (0.6 <= w <= 1.7 and 1.6 <= h <= 3.3):
+            continue
+        cx = (path["bbox"][0] + path["bbox"][2]) / 2
+        cy = (path["bbox"][1] + path["bbox"][3]) / 2
+        if not (staff["x0"] - 2 <= cx <= staff["x1"] + 2):
+            continue
+        if not (staff["y0"] - space * 3.2 <= cy <= staff["y1"] + space * 3.2):
+            continue
+        # measured on this edition: a sharp is about 0.98 space wide and 2.7
+        # tall with few outline points, a natural is narrower but has two
+        # verticals plus two slants (many points), a flat is narrow and short
+        if w >= 0.93 and h >= 2.7:
+            kind = "sharp"
+        elif path["items"] >= 40:
+            kind = "natural"
+        else:
+            kind = "flat"
+        out.append({"x": cx, "y": cy, "detail": kind})
+    return out
 
 def _accidental_for(head, accidentals, staff):
     for acc in accidentals:
@@ -1659,6 +1790,7 @@ def _recognize_page_with_parts(doc, page_no, builder, state, prims_bundle, debug
         system = system_for_staff(systems, staff)
         first_bar = system["barlines"][0] if system else staff["x0"]
         heads, rests, flags, dots, accidentals = _noteheads_from_glyphs(prims, staff, clef, state["key_fifths"])
+        accidentals = list(accidentals) + _accidentals_from_paths(prims, staff)
         path_heads = _noteheads_from_paths(prims, staff)
         if len(heads) < 2 and path_heads:
             heads = path_heads
